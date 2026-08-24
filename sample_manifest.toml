@@ -1,0 +1,31 @@
+# Sample Manifest for pdftool batch merge execution
+# Run with: pdftool merge --manifest sample_manifest.toml
+
+# Job 1: Sequential Annual Report with Bookmarks, Metadata, and Compression
+[[jobs]]
+output = "output/annual_report_2026.pdf"
+inputs = [
+  "docs/cover.pdf",
+  "docs/chapter1.pdf:1-10@Chapter 1 - Overview",
+  "docs/chapter2.pdf@Chapter 2 - Financials",
+  "docs/appendix.pdf:1-5@Appendix A",
+]
+bookmarks = true
+sort = "natural"
+title = "Annual Company Report 2026"
+author = "Financial Planning Team"
+subject = "Yearly Performance"
+keywords = "finance, report, 2026"
+compress = true
+yes = true
+
+# Job 2: Interleave Duplex Scans (Odd/Front and Even/Back in reverse order)
+[[jobs]]
+output = "output/duplex_scan_combined.pdf"
+inputs = [
+  "scans/front_pages.pdf",
+  "scans/back_pages.pdf:end-1",
+]
+interleave = true
+title = "Combined Duplex Scans"
+yes = true
