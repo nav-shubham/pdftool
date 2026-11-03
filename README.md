@@ -1,8 +1,8 @@
 # pdftool
 
-A fast, fidelity-first CLI PDF editor tool built with Python 3.11+, `pikepdf` (QPDF), and `rich`.
+A fast, fidelity-first CLI PDF editor tool built with Python 3.11+, `pikepdf` (QPDF), Pillow, and `rich`.
 
-`pdftool` is designed around the core principle: **correctness/fidelity first, flexibility second, speed third**. It copies PDF content streams losslessly without re-encoding, preserving quality, vectors, color spaces, and fonts unless you explicitly opt into compression.
+`pdftool` is designed around the core principle: **correctness and fidelity first, flexibility second, speed third**. It copies PDF content streams losslessly without re-encoding, preserving quality, vectors, color spaces, and fonts unless you explicitly opt into lossy compression.
 
 ---
 
@@ -38,178 +38,235 @@ python -m pdftool --help
 
 `pdftool` supports three primary modes of operation:
 
-1. **Flag-driven CLI Mode**: Direct automation with flags and options.
-2. **Interactive Wizard Mode**: Triggered by running `pdftool` or `pdftool merge` without input arguments.
-3. **Batch Manifest Mode**: Run multiple merge jobs defined in a TOML file.
+1. **Flag-driven CLI Mode**: Direct automation with flags and options (`merge`, `split`, `compress`).
+2. **Interactive Wizard Mode**:
+   - Bare `pdftool` launches the top-level command picker (merge / split / compress).
+   - `pdftool <command>` without inputs launches that specific command's interactive wizard.
+3. **Batch Manifest Mode**: Run multiple merge, split, and compress jobs defined in a TOML file via `--manifest`.
 
 ---
 
-## CLI Reference (`pdftool merge`)
+## Command Reference
+
+### 1. `pdftool merge`
+
+Combine multiple PDFs, select page ranges, set bookmarks, metadata, and encryption.
 
 ```text
 pdftool merge [INPUT ...] -o OUTPUT [options]
 ```
 
-### Positional Arguments
-- `INPUT`: One or more input specifications (paths, directories, or glob patterns, with optional inline page ranges and bookmark labels).
-
-### Output & Overwrite
-- `-o, --output PATH`: Target output PDF file path (required in flag mode unless `--dry-run` or `--manifest`).
+#### Flags & Options
+- `INPUT`: One or more input paths, directories, or globs with optional inline ranges (`:1-5`) and labels (`@Label`).
+- `-o, --output PATH`: Target output PDF file path.
 - `-y, --yes`: Skip confirmation if output file already exists.
-
-### Input Resolution & Sorting
-- `--sort {natural,name,mtime,none}`: Sort order when an input expands to multiple files (directory or glob). Default: `natural` (e.g. `page2.pdf` comes before `page10.pdf`).
+- `--sort {natural,name,mtime,none}`: Sort order when an input expands to multiple files (default: `natural`).
 - `--recursive`: Recursively search subdirectories when an input is a directory.
-
-### Merge Behavior
-- `--interleave`: Round-robin pages across inputs instead of sequential concatenation. Each top-level input is treated as one page stream. (Incompatible with `--bookmarks`).
-- `--bookmarks, --toc`: Generate top-level outline / table-of-contents bookmarks for each input section. Labeled with the inline `@label` or derived from the filename. (Incompatible with `--interleave`).
-
-### Document Metadata
-- `--title TEXT`: Set the merged PDF document title.
-- `--author TEXT`: Set the merged PDF author.
-- `--subject TEXT`: Set the merged PDF subject.
-- `--keywords TEXT`: Set document keywords.
-- `--no-inherit-metadata`: Do not inherit metadata from the first input file; start with blank metadata.
-
-### Passwords & Encryption
-- `--input-password PWD`: Password to decrypt password-protected input files.
-- `--output-password PWD`: Set user (open) password on the output file.
-- `--owner-password PWD`: Set owner (permissions) password on the output file (defaults to `--output-password` if omitted).
-
-### Quality & Optimization
-- `--compress`: Opt-in: enable object stream generation, flate recompression, and linearization (Fast Web View). *Default: preserve original stream encodings losslessly.*
-
-### Dry-Run & Batch Mode
-- `--dry-run`: Display a detailed table of the resolved page-by-page mapping and summary; write no files.
-- `--manifest PATH`: Execute batch merge jobs from a TOML manifest file.
+- `--interleave`: Round-robin pages across inputs instead of sequential concatenation.
+- `--bookmarks, --toc`: Generate outline / TOC bookmarks for each input section.
+- `--title, --author, --subject, --keywords`: Document metadata overrides.
+- `--no-inherit-metadata`: Start with blank metadata.
+- `--input-password PWD`: Password to decrypt input files.
+- `--output-password PWD`, `--owner-password PWD`: Encrypt output PDF (AES 256).
+- `--compress`: Opt-in: enable object stream generation, flate recompression, and linearization.
+- `--dry-run`: Display detailed page plan; write no files.
+- `--manifest PATH`: Execute batch jobs from a TOML manifest file.
 
 ---
 
-## Inline Input Grammar
+### 2. `pdftool split`
 
-Page selections, reversals, and bookmark labels are specified directly on each input token:
+Split a single PDF document into multiple files. **Exactly one mode is required.**
 
 ```text
-INPUT    := PATH [":" PAGESPEC] ["@" LABEL]
-PAGESPEC := ITEM ("," ITEM)*
-ITEM     := PAGENUM | PAGENUM "-" PAGENUM
-PAGENUM  := <positive integer> | "end"
-LABEL    := free text
+pdftool split INPUT (mode) [options]
 ```
 
-### Examples:
-- `report.pdf` — Include all pages in natural forward order.
-- `report.pdf:1-5` — Pages 1 through 5 inclusive.
-- `report.pdf:1-3,7,10-12` — Specific pages and ranges in exact listed order.
-- `report.pdf:end` — Just the last page.
-- `report.pdf:10-end` — Page 10 through the end of the document.
-- `scans.pdf:end-1` — **Descending range = reverse order**. Reverses all pages from last to first (ideal for duplex scan backsides).
-- `chapter1.pdf@Chapter 1 - Introduction` — Set a custom outline/bookmark title.
-- `chapter1.pdf:1-10@Chapter 1` — Combine page range and custom bookmark label.
-- `"docs/*.pdf"` — Glob pattern expansion (sorted per `--sort`). Note: inline page specs cannot be applied to globs or directories.
+#### Split Modes
+| Flag | Behavior | Default Name Template |
+|---|---|---|
+| `--ranges SPEC` | Comma-separated ranges; each item becomes its own file (`SPEC` uses PAGESPEC grammar: `1-5,6-10,11-end`, descending = reversed). | `{stem}_part{n}` |
+| `--every N` | Consecutive chunks of N pages; last chunk may be shorter. N >= 1. | `{stem}_part{n}` |
+| `--parts N` | N chunks as equal as possible (differ by at most 1, larger chunks first). | `{stem}_part{n}` |
+| `--each-page` | One file per page (equivalent to `--every 1`). | `{stem}_page{n}` |
+| `--by-bookmarks` | Split at outline bookmarks at `--level L` (default: 1). Unresolvable bookmarks skipped with warning. Pages before first bookmark become "Front matter". | `{stem}_{n}_{title}` |
+| `--max-size SIZE` | Pack consecutive pages into parts <= SIZE (e.g. `10MB`). Preserves page order; single oversize page gets its own part with warning. | `{stem}_part{n}` |
+| `--odd-even` | Two files: odd pages (`odd`) and even pages (`even`). | `{stem}_{title}` |
+| `--extract SPEC` | Extract selected pages into ONE single file. | `{stem}_extract` |
+
+#### Output & Options
+- `-o, --out-dir DIR`: Directory for split parts (default: `<stem>_split` beside input).
+- `--name TEMPLATE`: Filename template without `.pdf`.
+  Placeholders: `{stem}`, `{n}` (zero-padded part number), `{total}`, `{start}`, `{end}`, `{title}`.
+- `--level L`: Hierarchy depth for `--by-bookmarks` (1 = top-level, default: 1).
+- `--skip-front-matter`: In `--by-bookmarks`, discard pages before first bookmark instead of creating a "Front matter" part.
+- `--drop-bookmarks`: Do not carry outline bookmarks into split parts (default: remapped bookmarks are preserved).
+- `--no-inherit-metadata`: Start parts with blank docinfo.
+- `--input-password PWD`: Password for encrypted input.
+- `--output-password PWD`, `--owner-password PWD`: Protect all created parts.
+- `--dry-run`: Display split plan table; write no files.
+- `-y, --yes`: Overwrite existing files without prompting.
 
 ---
 
-## Flag Examples
+### 3. `pdftool compress`
 
-### 1. Basic Sequential Merge
-```bash
-pdftool merge cover.pdf body.pdf appendix.pdf -o final_report.pdf
+Optimize and compress PDF documents losslessly or with lossy image re-encoding.
+
+```text
+pdftool compress INPUT [INPUT ...] [options]
 ```
 
-### 2. Slicing Specific Pages and Setting Bookmarks
+#### Optimization Levels & Settings
+- `--level {lossless,balanced,aggressive}`:
+  - `lossless` (default): Cleans unreferenced objects, flate recompression, generates object streams, linearizes. Never re-encodes images.
+  - `balanced`: Target 150 DPI, JPEG quality 75. Downsamples only when effective DPI > 1.5x target (>225 DPI).
+  - `aggressive`: Target 100 DPI, JPEG quality 60. Downsamples only when effective DPI > 1.5x target (>150 DPI).
+- `--image-dpi N`: Override target DPI.
+- `--jpeg-quality Q`: Override JPEG quality (1–95).
+- `--grayscale`: Convert eligible images to grayscale (explicit opt-in).
+- `--target-size SIZE`: Progressively try stronger ladder settings until the file is <= SIZE (e.g. `5MB`).
+- `--strip-metadata`: Remove docinfo and XMP metadata.
+- `--strip-extras`: Remove page thumbnails (`/Thumb`) and `/PieceInfo`.
+- `--no-linearize`: Disable Fast Web View linearization (enabled by default).
+
+#### Output Destinations
+- `-o, --output PATH`: Single input only.
+- `--out-dir DIR`: Directory for multiple compressed files (preserves filenames).
+- `--in-place`: Overwrite original file in-place (requires `-y` or confirmation).
+- Default: `{stem}_compressed.pdf` next to each input file.
+
+#### Safety & Features
+- **Never larger**: If compressed size >= original size, the file is not written and reported as "already optimal".
+- **Effective DPI**: Derived from content stream transformation matrices (`cm`/`q`/`Q`), never page boundaries.
+- **Deduplication**: Images shared across multiple pages (`objgen`) are processed only once.
+- **Digital signatures**: Refuses to compress signed PDFs unless `-y` is passed.
+- `--dry-run`: Analysis table of all images (page, dimensions, effective DPI, action, reason) without writing.
+
+---
+
+## Examples
+
+### Split Examples
+
 ```bash
-pdftool merge cover.pdf:1 "chapter1.pdf:1-15@Chapter 1" "chapter2.pdf:1-20@Chapter 2" --bookmarks -o manual.pdf
+# 1. Split by custom ranges
+pdftool split document.pdf --ranges "1-5,6-10,11-end"
+
+# 2. Split every 10 pages
+pdftool split book.pdf --every 10 -o output/chunks/
+
+# 3. Split into 3 equal parts
+pdftool split report.pdf --parts 3 --name "{stem}_section{n}"
+
+# 4. Split each page into individual files
+pdftool split portfolio.pdf --each-page
+
+# 5. Split by outline bookmarks (level 1 chapters)
+pdftool split manual.pdf --by-bookmarks --level 1 -o output/chapters/
+
+# 6. Split by maximum part size (pack pages <= 5MB)
+pdftool split archive.pdf --max-size 5MB
+
+# 7. Split into odd and even pages
+pdftool split scan.pdf --odd-even
+
+# 8. Extract specific pages into one file
+pdftool split report.pdf --extract "1-3,7,12-end"
 ```
 
-### 3. Merging a Directory with Natural Sorting
-```bash
-pdftool merge "invoices/" --sort natural -o all_invoices.pdf
-```
+### Compress Examples
 
-### 4. Duplex Scanner Interleaving (Front + Back Reversal)
 ```bash
-pdftool merge front_pages.pdf "back_pages.pdf:end-1" --interleave -o document.pdf
-```
+# 1. Lossless optimization (default)
+pdftool compress large_document.pdf
 
-### 5. Encrypted & Compressed Output
-```bash
-pdftool merge report.pdf -o confidential.pdf --output-password "MySecret" --compress
-```
+# 2. Balanced compression (150 DPI, 75 quality)
+pdftool compress scan.pdf --level balanced
 
-### 6. Dry Run Inspection
-```bash
-pdftool merge doc1.pdf:1-2 doc2.pdf:3-4 --dry-run
+# 3. Aggressive compression with grayscale conversion
+pdftool compress scan.pdf --level aggressive --grayscale
+
+# 4. Target a specific maximum file size
+pdftool compress presentation.pdf --target-size 5MB
+
+# 5. Strip metadata and page thumbnails
+pdftool compress confidential.pdf --level balanced --strip-metadata --strip-extras
+
+# 6. In-place compression of multiple files
+pdftool compress "archive/*.pdf" --level balanced --in-place -y
+
+# 7. Dry run image analysis
+pdftool compress document.pdf --level balanced --dry-run
 ```
 
 ---
 
 ## Batch Manifest Mode (`--manifest`)
 
-For automated or complex workflows, define merge jobs in a TOML file:
+Define multi-command batch operations (`merge`, `split`, `compress`) in a single TOML file:
 
 ```toml
-# manifest.toml
+# sample_manifest.toml
+
+# Merge job
 [[jobs]]
+command = "merge"
 output = "output/annual_report_2026.pdf"
 inputs = [
   "docs/cover.pdf",
   "docs/chapter1.pdf:1-10@Chapter 1 - Overview",
   "docs/chapter2.pdf@Chapter 2 - Financials",
-  "docs/appendix.pdf:1-5@Appendix A",
 ]
 bookmarks = true
-sort = "natural"
-title = "Annual Company Report 2026"
-author = "Finance Team"
 compress = true
 yes = true
 
+# Split job by page count
 [[jobs]]
-output = "output/scans_merged.pdf"
-inputs = ["scans/front.pdf", "scans/back.pdf:end-1"]
-interleave = true
+command = "split"
+input = "big_report.pdf"
+every = 20
+out_dir = "output/report_parts"
+name = "{stem}_part{n}"
+yes = true
+
+# Split job by bookmarks
+[[jobs]]
+command = "split"
+input = "book.pdf"
+by_bookmarks = true
+level = 1
+out_dir = "output/chapters"
+yes = true
+
+# Compress job
+[[jobs]]
+command = "compress"
+inputs = ["scans/a.pdf", "scans/b.pdf"]
+level = "balanced"
+out_dir = "output/small"
 yes = true
 ```
 
 Execute with:
 ```bash
-pdftool merge --manifest manifest.toml
+pdftool merge --manifest sample_manifest.toml
 ```
 
-If any job in a batch fails, `pdftool` logs the error, continues executing remaining jobs, and exits with a non-zero status at the end.
+If any job fails, `pdftool` logs the error, continues executing remaining jobs, and exits with non-zero exit code at the end. Existing manifests without `command` default to `merge`.
 
 ---
 
-## Interactive Wizard Mode
+## Interactive Wizards
 
-Run `pdftool` or `pdftool merge` without arguments to start the interactive wizard:
+Run `pdftool` with no arguments to open the command picker:
 
 ```bash
 pdftool
 ```
 
-The wizard guides you step-by-step:
-1. Interactive input prompt with immediate page validation, live input table, and `remove` / `done` commands.
-2. Interleaving prompt (if 2+ inputs provided).
-3. Bookmark generation selection.
-4. Output path selection with overwrite safety check.
-5. Optional document metadata (Title, Author, Subject).
-6. Optional password encryption.
-7. Optional compression optimization.
-8. Live preview summary table and confirmation before writing.
-
----
-
-## Architecture & Future Extensibility
-
-The codebase is cleanly decoupled into:
-- `pdftool/cli.py` & `pdftool/commands/`: CLI parsing and subparser registration.
-- `pdftool/core/options.py`: Unified `MergeOptions` dataclass schema.
-- `pdftool/core/input_resolution.py`: Grammar parsing, glob/dir expansions, natural sort key.
-- `pdftool/core/merge_engine.py`: Core `pikepdf` engine execution.
-- `pdftool/core/manifest.py`: TOML batch parsing and progress tracking.
-- `pdftool/interactive.py`: Rich interactive wizard.
-
-Future commands (`split`, `rotate`, `compress`, `watermark`) can be cleanly plugged into `commands/` and `core/` without modifying `merge.py`.
+Or run any command without inputs:
+- `pdftool merge` -> launches merge wizard
+- `pdftool split` -> launches split wizard
+- `pdftool compress` -> launches compress wizard

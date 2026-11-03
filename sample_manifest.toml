@@ -1,8 +1,11 @@
-# Sample Manifest for pdftool batch merge execution
+# Sample Manifest for pdftool batch execution (merge, split, compress)
 # Run with: pdftool merge --manifest sample_manifest.toml
+#       or: pdftool split --manifest sample_manifest.toml
+#       or: pdftool compress --manifest sample_manifest.toml
 
-# Job 1: Sequential Annual Report with Bookmarks, Metadata, and Compression
+# Job 1: Sequential Annual Report with Bookmarks, Metadata, and Compression (Merge)
 [[jobs]]
+command = "merge"
 output = "output/annual_report_2026.pdf"
 inputs = [
   "docs/cover.pdf",
@@ -21,6 +24,7 @@ yes = true
 
 # Job 2: Interleave Duplex Scans (Odd/Front and Even/Back in reverse order)
 [[jobs]]
+command = "merge"
 output = "output/duplex_scan_combined.pdf"
 inputs = [
   "scans/front_pages.pdf",
@@ -28,4 +32,30 @@ inputs = [
 ]
 interleave = true
 title = "Combined Duplex Scans"
+yes = true
+
+# Job 3: Split large report into 20-page parts
+[[jobs]]
+command = "split"
+input = "big_report.pdf"
+every = 20
+out_dir = "output/report_parts"
+name = "{stem}_part{n}"
+yes = true
+
+# Job 4: Split book by top-level outline bookmarks into chapter files
+[[jobs]]
+command = "split"
+input = "book.pdf"
+by_bookmarks = true
+level = 1
+out_dir = "output/chapters"
+yes = true
+
+# Job 5: Batch compress scans to balanced level (150 DPI, 75 JPEG quality)
+[[jobs]]
+command = "compress"
+inputs = ["scans/a.pdf", "scans/b.pdf"]
+level = "balanced"
+out_dir = "output/small"
 yes = true
