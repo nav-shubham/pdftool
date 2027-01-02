@@ -1,3 +1,5 @@
+> **Archived.** Replaced by the Rust version: [nav-shubham/pdftool-rs](https://github.com/nav-shubham/pdftool-rs).
+
 # pdftool
 
 A fast, fidelity-first CLI PDF editor tool built with Python 3.11+, `pikepdf` (QPDF), Pillow, and `rich`.
